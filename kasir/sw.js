@@ -1,13 +1,14 @@
 /* Kasir Afiqa Salon — service worker versi web (iPhone).
    Naikkan angka versi cache setiap ada rilis web baru. */
-var CACHE = "kasir-afiqa-web-v1.5.1";
+var CACHE = "kasir-afiqa-web-v1.6.1";
 var SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png",
-  "./apple-touch-icon.png"
+  "./apple-touch-icon.png",
+  "./logo-struk.png"
 ];
 
 self.addEventListener("install", function (event) {

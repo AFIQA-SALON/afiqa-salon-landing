@@ -52,6 +52,7 @@ nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:2px solid 
 nav button{flex:1 0 74px;background:none;border:0;padding:12px 4px;font-size:13px;font-weight:700;color:#6b7280}
 nav button.on{color:#059669}
 .tab{display:none}.tab.on{display:block}
+.receipt-logo{display:block;width:190px;max-width:72%;margin:0 auto 2px}
 pre.receipt{background:#fff;border:1px dashed #9ca3af;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.45;white-space:pre-wrap;word-break:break-all;border-radius:10px}
 .hist{border-bottom:1px dashed #a7f3d0;padding:10px 0}
 .hist b{font-size:15px}.hist small{color:#6b7280;display:block;word-break:break-word}
@@ -159,8 +160,8 @@ pre.receipt{background:#fff;border:1px dashed #9ca3af;padding:12px;font-family:u
 
     <div class="card" id="lastCard" style="display:none">
       <h2>Struk Terakhir</h2>
-      <pre class="receipt" id="lastReceipt"></pre>
-      <button class="btn btn-main" onclick="printText(lastReceiptText)">Cetak Struk (dari HP Android)</button>
+      <div style="background:#fff;border:1px dashed #9ca3af;border-radius:10px;padding:10px 8px 2px;margin-bottom:10px"><img class="receipt-logo" src="logo-struk.png" alt="Logo Afiqa Salon"><pre class="receipt" id="lastReceipt" style="border:none;padding:4px 4px 10px;margin:0"></pre></div>
+      <button class="btn btn-main" onclick="printText(lastPrintReceiptText||lastReceiptText)">Cetak Struk (dari HP Android)</button>
       <button class="btn btn-wa" onclick="sendLastToWhatsApp()">Kirim Struk ke WhatsApp Customer</button>
       <button class="btn btn-alt" onclick="copyText(lastReceiptText)">Salin Teks Struk</button>
     </div>
@@ -269,7 +270,7 @@ pre.receipt{background:#fff;border:1px dashed #9ca3af;padding:12px;font-family:u
         <button class="btn btn-main" onclick="syncNow('manual',true)">Sinkron Sekarang</button>
         <button class="btn btn-danger" onclick="syncSignOut()">Keluar dari Akun Salon</button>
       </div>
-      <p class="muted">Yang disinkronkan: transaksi, hold, customer, pegawai, produk/stok, pengeluaran, pengaturan, dan PIN. Keranjang yang sedang diinput dan pilihan printer tetap per HP. Tanpa internet kasir tetap jalan seperti biasa; perubahan terkirim otomatis begitu online. Versi web 1.5 untuk iPhone.</p>
+      <p class="muted">Yang disinkronkan: transaksi, hold, customer, pegawai, produk/stok, pengeluaran, pengaturan, dan PIN. Keranjang yang sedang diinput dan pilihan printer tetap per HP. Tanpa internet kasir tetap jalan seperti biasa; perubahan terkirim otomatis begitu online. Versi web 1.6 untuk iPhone.</p>
       <p class="muted"><b>Pasang di iPhone:</b> buka halaman ini di Safari, ketuk tombol <b>Bagikan</b> (kotak dengan panah ke atas), lalu <b>Tambahkan ke Layar Utama</b>. Sesudah itu buka dari ikon Kasir Afiqa seperti aplikasi biasa.</p>
     </div>
 
@@ -317,7 +318,7 @@ pre.receipt{background:#fff;border:1px dashed #9ca3af;padding:12px;font-family:u
       <label>Komisi karyawan (%)</label>
       <input id="setCommission" type="number" inputmode="decimal" placeholder="10">
       <h3>Struk</h3>
-      <label>Judul / logo teks struk</label>
+      <label>Judul teks struk (logo gambar tampil di preview struk; teks ini untuk struk WhatsApp/salin)</label>
       <input id="setLogo" placeholder="AFIQA SALON">
       <label>Alamat di struk</label>
       <textarea id="setAddress" rows="2"></textarea>
@@ -482,7 +483,7 @@ var DEFAULT_SETTINGS={
   footer:"Terima kasih sudah\nperawatan di Afiqa Salon\nDitunggu kedatangannya lagi",
   pinHash:"",pinSalt:""
 };
-var cart=[], payMethod="Tunai", lastReceiptText="", lastTx=null, activeHold=null;
+var cart=[], payMethod="Tunai", lastReceiptText="", lastPrintReceiptText="", lastTx=null, activeHold=null;
 var pinUnlocked=false;
 var editCustomerId=null, editProductId=null, editEmployeeId=null;
 var currentCustomerId="", currentEmployees=[];
@@ -1095,9 +1096,9 @@ function wrapName(name,qty,price){
   else{wrapText(left,out,"  ");out.push(line("",right))}
   return out;
 }
-function buildReceipt(tx){
+function buildReceipt(tx,opts){
   var s=loadSettings(),L=[];
-  wrapCenter(s.logoText||"AFIQA SALON",L);
+  if(!(opts&&opts.logoImage))wrapCenter(s.logoText||"AFIQA SALON",L);
   wrapCenter(s.address,L);
   if(s.wa)L.push(center("WhatsApp "+s.wa));
   L.push("--------------------------------");
@@ -1134,6 +1135,10 @@ function buildReceipt(tx){
   wrapCenter(s.footer,L);
   return L.join("\n");
 }
+/* Struk cetak: logo gambar di atas (dicetak native / tampil di preview),
+   jadi baris teks AFIQA SALON tidak diulang. Alamat + WhatsApp tetap ada.
+   Struk WhatsApp/salin teks tetap memakai buildReceipt lengkap. */
+function buildPrintReceipt(tx){return buildReceipt(tx,{logoImage:true})}
 function digitalReceiptText(tx){
   return "Halo"+(tx.customer?" Kak "+tx.customer:"")+", terima kasih sudah perawatan di Afiqa Salon.\n\n"+
     "```\n"+buildReceipt(tx)+"\n```";
@@ -1225,9 +1230,10 @@ function checkout(){
   deductStock(tx.items);
   lastTx=tx;
   lastReceiptText=buildReceipt(tx);
-  $("lastReceipt").textContent=lastReceiptText;
+  lastPrintReceiptText=buildPrintReceipt(tx);
+  $("lastReceipt").textContent=lastPrintReceiptText;
   $("lastCard").style.display="block";
-  printText(lastReceiptText);
+  printText(lastPrintReceiptText);
   if(activeHold){saveHolds(loadHolds().filter(function(h){return h.id!==activeHold.id}))}
   resetForm();renderHolds();refreshEmployees();renderProductCatalog();renderProducts();
   toast("Transaksi "+no+" tersimpan.");
@@ -1263,7 +1269,7 @@ function findTx(key){
   return txs.filter(function(t){return t.id&&t.id===key})[0]||
          txs.filter(function(t){return t.no===key})[0];
 }
-function reprint(key){var tx=findTx(key);if(tx)printText(buildReceipt(tx))}
+function reprint(key){var tx=findTx(key);if(tx)printText(buildPrintReceipt(tx))}
 function copyTx(key){var tx=findTx(key);if(tx)copyText(buildReceipt(tx))}
 function delTx(key){
   requirePin("hapus transaksi",function(){
@@ -1869,7 +1875,7 @@ function applyBackup(obj){
   var sm=loadSyncMeta();sm.fullPull=true;saveSyncMeta(sm);
   scheduleSyncSoon();renderSyncStatus();
   if(d.printer)localStorage.setItem("afiqa_printer",d.printer);
-  cart=[];activeHold=null;lastTx=null;lastReceiptText="";
+  cart=[];activeHold=null;lastTx=null;lastReceiptText="";lastPrintReceiptText="";
   currentCustomerId="";currentEmployees=[];
   refreshAll();
   return true;
