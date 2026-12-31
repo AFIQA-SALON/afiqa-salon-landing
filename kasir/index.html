@@ -270,7 +270,7 @@ pre.receipt{background:#fff;border:1px dashed #9ca3af;padding:12px;font-family:u
         <button class="btn btn-main" onclick="syncNow('manual',true)">Sinkron Sekarang</button>
         <button class="btn btn-danger" onclick="syncSignOut()">Keluar dari Akun Salon</button>
       </div>
-      <p class="muted">Yang disinkronkan: transaksi, hold, customer, pegawai, produk/stok, pengeluaran, pengaturan, dan PIN. Keranjang yang sedang diinput dan pilihan printer tetap per HP. Tanpa internet kasir tetap jalan seperti biasa; perubahan terkirim otomatis begitu online. Versi web 1.7 untuk iPhone.</p>
+      <p class="muted">Yang disinkronkan: transaksi, hold, customer, pegawai, produk/stok, pengeluaran, pengaturan, dan PIN. Keranjang yang sedang diinput dan pilihan printer tetap per HP. Tanpa internet kasir tetap jalan seperti biasa; perubahan terkirim otomatis begitu online. Versi web 1.8 untuk iPhone.</p>
       <p class="muted"><b>Pasang di iPhone:</b> buka halaman ini di Safari, ketuk tombol <b>Bagikan</b> (kotak dengan panah ke atas), lalu <b>Tambahkan ke Layar Utama</b>. Sesudah itu buka dari ikon Kasir Afiqa seperti aplikasi biasa.</p>
     </div>
 
@@ -1262,6 +1262,7 @@ function renderHistory(){
     '<button onclick="sendTxWhatsApp(\''+txKey(tx)+'\')">Kirim WA</button>'+
     '<button onclick="copyTx(\''+txKey(tx)+'\')">Salin Struk</button>'+
     '<button onclick="editTxCustomer(\''+txKey(tx)+'\')">Edit Nama</button>'+
+    '<button onclick="editTxEmployees(\''+txKey(tx)+'\')">Edit Karyawan</button>'+
     '<button onclick="delTx(\''+txKey(tx)+'\')">Hapus 🔒</button></div></div>';
   }).join("");
 }
@@ -1318,6 +1319,113 @@ function editTxCustomer(key){
   box.appendChild(ok);box.appendChild(cancel);
   $("modal").style.display="flex";
   setTimeout(function(){var el=$("editCustName");if(el){el.focus();el.select()}},50);
+}
+/* Edit karyawan PER LAYANAN pada transaksi yang SUDAH selesai pembayaran
+   (lupa memasukkan nama karyawan / salah karyawan). Komisi ikut berubah
+   karena laporan membaca employees tiap item. Total, harga, metode bayar,
+   tanggal, dan nama customer tidak berubah. saveTx memicu syncObserve,
+   jadi perubahan tersinkron sebagai update record yang sama ke HP lain. */
+var tempTxEmpKey="", tempTxEmpEdits={}, tempTxEmpTx=null;
+function applyEmployeeEdit(tx,edits){
+  var out=JSON.parse(JSON.stringify(tx));
+  (out.items||[]).forEach(function(it,i){
+    if(it.type==="produk")return;
+    if(edits&&Object.prototype.hasOwnProperty.call(edits,i)){
+      it.employees=normalizeEmployees(edits[i]);
+      it.empCustom=true;
+    }
+  });
+  out.employees=[];out.employee="";out.employeeId="";
+  out.employees=txAllEmployees(out);
+  out.employee=empNames(out.employees);
+  out.employeeId=out.employees.length?out.employees[0].id:"";
+  return out;
+}
+function txEmpChipUniverse(){
+  var saved=loadEmployees(),names={};
+  saved.forEach(function(e){names[e.name.toLowerCase()]=e});
+  Object.keys(tempTxEmpEdits).forEach(function(k){
+    tempTxEmpEdits[k].forEach(function(e){
+      if(!names[e.name.toLowerCase()]){names[e.name.toLowerCase()]=e;saved.push(e)}
+    });
+  });
+  return saved;
+}
+function renderTxEmpModal(){
+  var box=$("txEmpSections");if(!box||!tempTxEmpTx)return;
+  var universe=txEmpChipUniverse();
+  box.innerHTML=(tempTxEmpTx.items||[]).map(function(it,i){
+    if(it.type==="produk")return "";
+    var cur=tempTxEmpEdits[i]||[];
+    var chips=universe.length?universe.map(function(e){
+      var on=cur.some(function(x){return x.name.toLowerCase()===e.name.toLowerCase()});
+      return '<button type="button" class="chip'+(on?" on":"")+'" onclick="toggleTxItemEmployee('+i+',\''+esc(e.name).replace(/'/g,"\\'")+'\')">'+esc(e.name)+'</button>';
+    }).join(""):'<span class="muted">Ketik nama karyawan di bawah.</span>';
+    return '<div style="border-top:1px solid #d1fae5;padding:10px 0">'+
+      '<b>'+esc(it.name)+(it.qty>1?" x"+it.qty:"")+'</b> <span class="muted">'+rp(it.price*it.qty)+'</span>'+
+      '<div class="muted">Karyawan: '+(empNames(cur)?esc(empNames(cur)):"belum ada")+'</div>'+
+      '<div class="chips">'+chips+'</div>'+
+      '<div class="row"><input id="txEmpManual'+i+'" list="empList" placeholder="Ketik nama lain" style="flex:2">'+
+      '<button class="btn btn-alt" style="flex:1;margin-top:0" onclick="addManualTxItemEmployee('+i+')">+ Tambah</button></div></div>';
+  }).join("");
+}
+function toggleTxItemEmployee(i,name){
+  var cur=tempTxEmpEdits[i]||[];
+  var exists=cur.some(function(x){return x.name.toLowerCase()===String(name).toLowerCase()});
+  if(exists){
+    cur=cur.filter(function(x){return x.name.toLowerCase()!==String(name).toLowerCase()});
+  }else{
+    if(cur.length>=MAX_EMPLOYEES){toast("Maksimal 3 karyawan per layanan.");return}
+    var saved=loadEmployees().filter(function(x){return x.name.toLowerCase()===String(name).toLowerCase()})[0];
+    cur=cur.concat([{id:saved?saved.id:"",name:saved?saved.name:String(name).trim()}]);
+  }
+  tempTxEmpEdits[i]=normalizeEmployees(cur);
+  renderTxEmpModal();
+}
+function addManualTxItemEmployee(i){
+  var el=$("txEmpManual"+i),name=el?el.value.trim():"";
+  if(!name){toast("Ketik nama karyawan dulu.");return}
+  toggleTxItemEmployee(i,name);
+}
+function editTxEmployees(key){
+  var tx=findTx(key);
+  if(!tx)return;
+  var hasService=(tx.items||[]).some(function(it){return it.type!=="produk"});
+  if(!hasService){toast("Transaksi ini tidak punya layanan, jadi tidak ada karyawan yang diedit.");return}
+  tempTxEmpKey=txKey(tx);
+  tempTxEmpTx=JSON.parse(JSON.stringify(tx));
+  tempTxEmpEdits={};
+  (tx.items||[]).forEach(function(it,i){
+    if(it.type!=="produk")tempTxEmpEdits[i]=itemEmployees(it,tx);
+  });
+  $("modalTitle").textContent="Edit Karyawan per Layanan";
+  $("modalText").textContent="Transaksi "+tx.no+" ("+rp(tx.total)+"). Ketuk nama karyawan untuk tiap layanan (maksimal 3 per layanan). Komisi 10% tiap layanan dibagi rata dan laporan komisi ikut berubah. Total transaksi tidak berubah.";
+  $("modalExtra").innerHTML='<div id="txEmpSections"></div>';
+  var box=$("modalBtns");box.innerHTML="";
+  var ok=document.createElement("button");ok.className="btn btn-main";ok.textContent="Simpan Karyawan";
+  ok.onclick=function(){
+    var txs=loadTx(),done=false;
+    for(var i=0;i<txs.length;i++){
+      if(txKey(txs[i])===tempTxEmpKey){txs[i]=applyEmployeeEdit(txs[i],tempTxEmpEdits);done=true;break}
+    }
+    if(!done){toast("Transaksi tidak ditemukan.");return}
+    saveTx(txs);
+    if(lastTx&&txKey(lastTx)===tempTxEmpKey){
+      lastTx=findTx(tempTxEmpKey);
+      lastReceiptText=buildReceipt(lastTx);
+      lastPrintReceiptText=buildPrintReceipt(lastTx);
+      $("lastReceipt").textContent=lastPrintReceiptText;
+    }
+    $("modal").style.display="none";
+    renderHistory();refreshEmployees();
+    var updated=findTx(tempTxEmpKey);
+    toast("Karyawan transaksi "+tx.no+" diperbarui"+(updated&&updated.employee?": "+updated.employee:" (belum ada karyawan)")+". Komisi laporan ikut berubah.");
+  };
+  var cancel=document.createElement("button");cancel.className="btn btn-alt";cancel.textContent="Batal";
+  cancel.onclick=function(){$("modal").style.display="none"};
+  box.appendChild(ok);box.appendChild(cancel);
+  $("modal").style.display="flex";
+  renderTxEmpModal();
 }
 function delTx(key){
   requirePin("hapus transaksi",function(){
