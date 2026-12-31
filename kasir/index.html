@@ -270,7 +270,7 @@ pre.receipt{background:#fff;border:1px dashed #9ca3af;padding:12px;font-family:u
         <button class="btn btn-main" onclick="syncNow('manual',true)">Sinkron Sekarang</button>
         <button class="btn btn-danger" onclick="syncSignOut()">Keluar dari Akun Salon</button>
       </div>
-      <p class="muted">Yang disinkronkan: transaksi, hold, customer, pegawai, produk/stok, pengeluaran, pengaturan, dan PIN. Keranjang yang sedang diinput dan pilihan printer tetap per HP. Tanpa internet kasir tetap jalan seperti biasa; perubahan terkirim otomatis begitu online. Versi web 1.6 untuk iPhone.</p>
+      <p class="muted">Yang disinkronkan: transaksi, hold, customer, pegawai, produk/stok, pengeluaran, pengaturan, dan PIN. Keranjang yang sedang diinput dan pilihan printer tetap per HP. Tanpa internet kasir tetap jalan seperti biasa; perubahan terkirim otomatis begitu online. Versi web 1.7 untuk iPhone.</p>
       <p class="muted"><b>Pasang di iPhone:</b> buka halaman ini di Safari, ketuk tombol <b>Bagikan</b> (kotak dengan panah ke atas), lalu <b>Tambahkan ke Layar Utama</b>. Sesudah itu buka dari ikon Kasir Afiqa seperti aplikasi biasa.</p>
     </div>
 
@@ -1261,6 +1261,7 @@ function renderHistory(){
     '<div class="acts"><button onclick="reprint(\''+txKey(tx)+'\')">Cetak (Android)</button>'+
     '<button onclick="sendTxWhatsApp(\''+txKey(tx)+'\')">Kirim WA</button>'+
     '<button onclick="copyTx(\''+txKey(tx)+'\')">Salin Struk</button>'+
+    '<button onclick="editTxCustomer(\''+txKey(tx)+'\')">Edit Nama</button>'+
     '<button onclick="delTx(\''+txKey(tx)+'\')">Hapus 🔒</button></div></div>';
   }).join("");
 }
@@ -1271,6 +1272,53 @@ function findTx(key){
 }
 function reprint(key){var tx=findTx(key);if(tx)printText(buildPrintReceipt(tx))}
 function copyTx(key){var tx=findTx(key);if(tx)copyText(buildReceipt(tx))}
+/* Edit nama/nomor WhatsApp customer pada transaksi yang SUDAH selesai
+   pembayaran (salah ketik). Hanya dua field itu yang berubah; layanan,
+   harga, total, metode bayar, karyawan, komisi, dan tanggal tetap.
+   saveTx memicu syncObserve, jadi perubahan tersinkron sebagai update
+   record yang sama ke HP lain, bukan transaksi baru. */
+function applyCustomerEdit(tx,name,wa){
+  var out=JSON.parse(JSON.stringify(tx));
+  out.customer=String(name==null?"":name).trim();
+  out.customerWa=String(wa==null?"":wa).trim();
+  return out;
+}
+function editTxCustomer(key){
+  var tx=findTx(key);
+  if(!tx)return;
+  $("modalTitle").textContent="Edit Nama Customer";
+  $("modalText").textContent="Transaksi "+tx.no+" ("+rp(tx.total)+"). Hanya nama dan nomor WhatsApp customer yang diubah; layanan, total, dan komisi tetap sama.";
+  $("modalExtra").innerHTML=
+    '<label>Nama customer</label><input id="editCustName" placeholder="cth. Kak Dewi">'+
+    '<label>Nomor WhatsApp customer</label><input id="editCustWa" type="tel" inputmode="tel" placeholder="cth. 081234567890">';
+  $("editCustName").value=tx.customer||"";
+  $("editCustWa").value=tx.customerWa||"";
+  var box=$("modalBtns");box.innerHTML="";
+  var ok=document.createElement("button");ok.className="btn btn-main";ok.textContent="Simpan Nama";
+  ok.onclick=function(){
+    var name=$("editCustName").value.trim(),wa=$("editCustWa").value.trim();
+    var txs=loadTx(),done=false;
+    for(var i=0;i<txs.length;i++){
+      if(txKey(txs[i])===txKey(tx)){txs[i]=applyCustomerEdit(txs[i],name,wa);done=true;break}
+    }
+    if(!done){toast("Transaksi tidak ditemukan.");return}
+    saveTx(txs);
+    if(lastTx&&txKey(lastTx)===txKey(tx)){
+      lastTx=findTx(txKey(tx));
+      lastReceiptText=buildReceipt(lastTx);
+      lastPrintReceiptText=buildPrintReceipt(lastTx);
+      $("lastReceipt").textContent=lastPrintReceiptText;
+    }
+    $("modal").style.display="none";
+    renderHistory();
+    toast("Nama customer transaksi "+tx.no+" diperbarui"+(name?" menjadi "+name:"")+". Struk bisa dicetak/dikirim ulang.");
+  };
+  var cancel=document.createElement("button");cancel.className="btn btn-alt";cancel.textContent="Batal";
+  cancel.onclick=function(){$("modal").style.display="none"};
+  box.appendChild(ok);box.appendChild(cancel);
+  $("modal").style.display="flex";
+  setTimeout(function(){var el=$("editCustName");if(el){el.focus();el.select()}},50);
+}
 function delTx(key){
   requirePin("hapus transaksi",function(){
     var tx=findTx(key);
